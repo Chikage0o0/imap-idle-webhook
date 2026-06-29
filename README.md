@@ -20,6 +20,7 @@
 - 优先提取 `text/plain`；没有纯文本时尝试把 `text/html` 转成文本。
 - 正文超过 50000 字符时安全截断，并追加截断提示。
 - webhook 使用 `X-Hub-Signature-256: sha256=<hex>` 签名，便于下游校验。
+- 默认在 IMAP `LOGIN` 后、`SELECT` 前发送 RFC2971 `ID`，兼容网易/163/126/yeah 等邮箱的 Unsafe Login 检查。
 - webhook HTTP 非 2xx、IMAP 断线或命令失败后自动重连。
 - 可选 `MARK_SEEN=true`：仅在 webhook 发送成功后把邮件标记为已读。
 - 可选 `STARTUP_NOTIFICATION=true`：启动时发送一条 marker webhook，便于部署验证。
@@ -43,14 +44,15 @@
 
 1. 从环境变量读取 IMAP 账号、监听文件夹、webhook URL 与 secret。
 2. 为每个配置的文件夹启动一个独立 async worker。
-3. worker 连接 IMAP TLS、登录并 `SELECT` 对应 mailbox。
-4. 启动时执行 `UID SEARCH UNSEEN`，先发送当前未读邮件。
-5. 进入 `IDLE`；收到 `EXISTS` 或超时结束后再次搜索 `UNSEEN`。
-6. 对每个 UID 使用 `BODY.PEEK[]` 获取邮件内容，避免默认标记已读。
-7. 解析邮件摘要，序列化为紧凑 JSON bytes。
-8. 基于同一份 JSON bytes 计算 HMAC-SHA256 签名并 POST 到 `WEBHOOK_URL`。
-9. 如 `MARK_SEEN=true`，仅在 POST 成功后执行 `UID STORE +FLAGS.SILENT (\Seen)`。
-10. 连接异常时等待 `RECONNECT_DELAY_SECONDS` 后重连。
+3. worker 连接 IMAP TLS 并登录。
+4. 默认发送 RFC2971 `ID ("name" "imap-idle-webhook" "version" ... "vendor" "Hermes Agent" "contact" "")`，再 `SELECT` 对应 mailbox；服务器不支持或返回 `BAD`/`NO` 时只记录 warn 并继续。
+5. 启动时执行 `UID SEARCH UNSEEN`，先发送当前未读邮件。
+6. 进入 `IDLE`；收到 `EXISTS` 或超时结束后再次搜索 `UNSEEN`。
+7. 对每个 UID 使用 `BODY.PEEK[]` 获取邮件内容，避免默认标记已读。
+8. 解析邮件摘要，序列化为紧凑 JSON bytes。
+9. 基于同一份 JSON bytes 计算 HMAC-SHA256 签名并 POST 到 `WEBHOOK_URL`。
+10. 如 `MARK_SEEN=true`，仅在 POST 成功后执行 `UID STORE +FLAGS.SILENT (\Seen)`。
+11. 连接异常时等待 `RECONNECT_DELAY_SECONDS` 后重连。
 
 ## 配置项
 
@@ -70,6 +72,7 @@ IMAP_PASSWORD=<imap-app-password>
 IMAP_FOLDER=INBOX
 # 可选：并发监听多个文件夹；设置后优先于 IMAP_FOLDER，使用 | 分隔
 # IMAP_FOLDERS=INBOX|Alerts|Project Alpha/Inbox
+IMAP_SEND_ID=true
 
 # 如果 webhook 在宿主机上，Podman 容器里通常使用 host.containers.internal
 WEBHOOK_URL=https://hermes.example.com/webhooks/<subscription-id>
@@ -91,6 +94,7 @@ LOG_LEVEL=INFO
 | `IMAP_PASSWORD` | 是 | 无 | IMAP 密码、app password 或服务专用密码。 |
 | `IMAP_FOLDER` | 否 | `INBOX` | 单文件夹监听目标；当 `IMAP_FOLDERS` 有有效项时被覆盖。 |
 | `IMAP_FOLDERS` | 否 | 未设置 | 多文件夹列表，使用 `|` 分隔；每项会 trim，空项会忽略，文件夹内部空格和斜杠会保留。 |
+| `IMAP_SEND_ID` | 否 | `true` | 登录成功后、`SELECT` 前发送 RFC2971 `ID` 客户端标识，用于兼容网易/163/126/yeah 等邮箱的 Unsafe Login 要求；`false`、`no` 或 `0` 可关闭。不支持该命令的服务器返回错误时会记录 warn 并继续。 |
 | `WEBHOOK_URL` | 是 | 无 | 接收 signed JSON POST 的 URL。 |
 | `WEBHOOK_SECRET` | 是 | 无 | 计算 `X-Hub-Signature-256` 的共享密钥。 |
 | `GITHUB_EVENT` | 否 | `email.received` | webhook header `X-GitHub-Event` 的值；startup marker 的 payload `event` 也使用该值。 |

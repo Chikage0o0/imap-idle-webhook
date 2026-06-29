@@ -61,6 +61,13 @@ async fn run_folder_worker(cfg: Config, folder: String) -> Result<()> {
 async fn run_folder_connection(cfg: &Config, folder: &str) -> Result<()> {
     let mut client = ImapConnection::connect(&cfg.imap_host, cfg.imap_port).await?;
     client.login(&cfg.imap_user, &cfg.imap_password).await?;
+    if cfg.imap_send_id {
+        client.send_id().await.unwrap_or_else(|err| {
+            warn!(
+                "IMAP server did not accept RFC2971 ID before SELECT; continuing without ID: {err:#}"
+            );
+        });
+    }
     client.select(folder).await?;
     info!("connected to {} folder={}", cfg.imap_host, folder);
 
@@ -159,6 +166,11 @@ impl ImapConnection {
 
     async fn select(&mut self, folder: &str) -> Result<()> {
         self.command(&select_folder_command(folder)).await?;
+        Ok(())
+    }
+
+    async fn send_id(&mut self) -> Result<()> {
+        self.command(&imap_id_command()).await?;
         Ok(())
     }
 
@@ -325,6 +337,20 @@ fn select_folder_command(folder: &str) -> String {
     format!("SELECT {}", quote_imap_string(folder))
 }
 
+fn imap_id_command() -> String {
+    format!(
+        "ID ({} {} {} {} {} {} {} {})",
+        quote_imap_string("name"),
+        quote_imap_string("imap-idle-webhook"),
+        quote_imap_string("version"),
+        quote_imap_string(env!("CARGO_PKG_VERSION")),
+        quote_imap_string("vendor"),
+        quote_imap_string("Hermes Agent"),
+        quote_imap_string("contact"),
+        quote_imap_string("")
+    )
+}
+
 fn is_tagged_completion(line: &str, tag: &str) -> bool {
     line.starts_with(tag) && line[tag.len()..].starts_with(' ')
 }
@@ -398,6 +424,25 @@ mod tests {
     }
 
     #[test]
+    fn imap_id_command_identifies_client_without_secrets() {
+        let command = super::imap_id_command();
+
+        assert_eq!(
+            command,
+            concat!(
+                "ID (\"name\" \"imap-idle-webhook\" ",
+                "\"version\" \"",
+                env!("CARGO_PKG_VERSION"),
+                "\" ",
+                "\"vendor\" \"Hermes Agent\" ",
+                "\"contact\" \"\")"
+            )
+        );
+        assert!(!command.contains("password"));
+        assert!(!command.contains("secret"));
+    }
+
+    #[test]
     fn folder_worker_specs_preserve_one_worker_per_configured_folder() {
         let cfg = crate::config::Config {
             imap_host: "imap.example.com".to_owned(),
@@ -412,6 +457,7 @@ mod tests {
             idle_timeout_seconds: 1740,
             reconnect_delay_seconds: 10,
             mark_seen: false,
+            imap_send_id: true,
             startup_notification: false,
         };
 

@@ -15,6 +15,7 @@ pub struct Config {
     pub idle_timeout_seconds: u64,
     pub reconnect_delay_seconds: u64,
     pub mark_seen: bool,
+    pub imap_send_id: bool,
     pub startup_notification: bool,
 }
 
@@ -60,6 +61,7 @@ impl Config {
                 .parse()
                 .context("RECONNECT_DELAY_SECONDS must be an integer")?,
             mark_seen: parse_bool(&optional_env("MARK_SEEN", "false")),
+            imap_send_id: parse_bool(&optional_env("IMAP_SEND_ID", "true")),
             startup_notification: parse_bool(&optional_env("STARTUP_NOTIFICATION", "false")),
         })
     }

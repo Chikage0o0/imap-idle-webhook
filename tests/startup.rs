@@ -17,6 +17,7 @@ fn startup_marker_payload_preserves_folders_and_omits_secrets() {
         idle_timeout_seconds: 1740,
         reconnect_delay_seconds: 10,
         mark_seen: false,
+        imap_send_id: true,
         startup_notification: true,
     };
 
@@ -57,6 +58,7 @@ async fn startup_notification_send_failure_is_non_fatal() {
         idle_timeout_seconds: 1740,
         reconnect_delay_seconds: 10,
         mark_seen: false,
+        imap_send_id: true,
         startup_notification: true,
     };
 

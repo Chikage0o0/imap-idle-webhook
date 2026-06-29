@@ -26,7 +26,27 @@ fn config_from_env_uses_existing_defaults_and_parses_mark_seen() {
             assert_eq!(cfg.idle_timeout_seconds, 1740);
             assert_eq!(cfg.reconnect_delay_seconds, 10);
             assert!(cfg.mark_seen);
+            assert!(cfg.imap_send_id);
             assert!(!cfg.startup_notification);
+        },
+    );
+}
+
+#[test]
+fn imap_send_id_can_be_disabled_for_servers_that_do_not_need_rfc2971_id() {
+    temp_env::with_vars(
+        [
+            ("IMAP_HOST", Some("imap.example.com")),
+            ("IMAP_USER", Some("you@example.com")),
+            ("IMAP_PASSWORD", Some("app-password")),
+            ("WEBHOOK_URL", Some("https://example.com/webhook")),
+            ("WEBHOOK_SECRET", Some("change-me")),
+            ("IMAP_SEND_ID", Some("false")),
+        ],
+        || {
+            let cfg = Config::from_env().unwrap();
+
+            assert!(!cfg.imap_send_id);
         },
     );
 }
